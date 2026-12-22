@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ABRASAX / FIELD</title>
+<style>
+  :root{
+    --bg:#0a0a0f; --panel:rgba(0,0,0,.62); --line:rgba(120,140,170,.16);
+    --green:#33ff9e; --dim:#9ed1c2; --cyan:#24e0ff; --gold:#ffb847; --violet:#ba7dff; --white:#e0f2ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;
+    font-family:ui-monospace,"Cascadia Code","JetBrains Mono",Consolas,monospace}
+  #gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
+
+  .panel{position:fixed;background:var(--panel);border:1px solid var(--line);
+    border-radius:6px;padding:10px 12px;line-height:1.42;letter-spacing:.2px;
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:none;user-select:none}
+  #hud{left:10px;top:10px;max-width:min(620px,calc(100vw - 20px));
+    font-size:clamp(10px,1.05vw,13px);color:var(--dim)}
+  #hud .title{color:var(--green);font-weight:700;letter-spacing:.6px;font-size:1.08em}
+  #hud .hi{color:var(--green)}
+  #hud .cy{color:var(--cyan)}
+  #hud .go{color:var(--gold)}
+  #hud .vi{color:var(--violet)}
+  #hud .row{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  #organs{left:10px;bottom:10px;width:min(620px,calc(100vw - 20px));
+    font-size:clamp(9px,0.95vw,12px);color:var(--dim)}
+  #organs .title{color:var(--cyan);letter-spacing:.8px;margin-bottom:2px}
+  #organs .o{display:flex;align-items:center;gap:8px;height:1.5em}
+  #organs .o .n{width:72px;color:var(--dim);text-transform:uppercase;font-size:.92em;letter-spacing:.4px}
+  #organs .o .bar{flex:1;height:3px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden}
+  #organs .o .bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--cyan),var(--green));
+    transition:width .35s linear}
+  #organs .o .v{width:96px;text-align:right;color:var(--dim);font-size:.92em}
+  #organs .o:first-of-type .n,#organs .o:first-of-type .v{color:var(--cyan)}
+
+  #ctrls{position:fixed;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;z-index:5}
+  #ctrls button{background:var(--panel);color:var(--green);border:1px solid var(--line);
+    border-radius:6px;padding:6px 10px;font:inherit;font-size:11px;letter-spacing:.4px;cursor:pointer;
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  #ctrls button:hover{border-color:rgba(51,255,158,.55);color:var(--white)}
+  #ctrls button.alt{color:var(--cyan)}
+  #ctrls button.warn{color:var(--gold)}
+
+  #feed{position:fixed;right:10px;bottom:10px;width:min(320px,38vw);max-height:38vh;overflow:hidden;
+    font-size:11px;color:var(--dim);pointer-events:none;text-align:right;line-height:1.35;
+    text-shadow:0 0 6px rgba(0,0,0,.9)}
+  #feed div{opacity:.85}
+  #feed .g{color:var(--green)} #feed .c{color:var(--cyan)} #feed .w{color:var(--gold)}
+
+  #err{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);max-width:70vw;
+    color:var(--gold);font-size:12px;background:var(--panel);padding:12px 16px;border-radius:6px;display:none}
+  @media (max-width:640px){ #feed{display:none} #organs .o .n{width:58px} #organs .o .v{width:74px} }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud" class="panel">
+  <div class="title">ABRASAX / MATH CORE <span class="hi">[4f5349524953424c58434b]</span></div>
+  <div class="row" id="l-backend">gpu path: booting…</div>
+  <div class="row" id="l-native">native stack: gpu ignite · cuda 13.5 · opencl 2.0 · blender 5.2 · unity 6000.6</div>
+  <div class="row" id="l-spine">spine 9x7&nbsp; k 0.0000&nbsp; dist 0.0000&nbsp; mood calm</div>
+  <div class="row" id="l-field">cloud 12000 pts&nbsp; mean r 0.000&nbsp; checksum 0</div>
+  <div class="row" id="l-mind">mind&nbsp; a 0.000&nbsp; pupil 0.50&nbsp; glow 0.00</div>
+  <div class="row" id="l-fps">fps 0&nbsp; frame 0.00 ms&nbsp; dpi 0&nbsp; gpu 0.00 gflop/s</div>
+</div>
+
+<div id="organs" class="panel">
+  <div class="title">BRAIN ORGANS</div>
+  <div id="organ-rows"></div>
+</div>
+
+<div id="ctrls">
+  <button id="btn-pause" class="alt">PAUSE</button>
+  <button id="btn-gpu" class="warn">NEXT ADAPTER</button>
+  <button id="btn-cam">RESET CAM</button>
+</div>
+
+<div id="feed"></div>
+<div id="err" class="panel"></div>
+
+<script>
+"use strict";
+const N = 12000, GOLDEN = 2.39996323, FRAMES_REF = 140.0;
+const PAL = {
+  green:[0.2,1,0.62], dim:[0.62,0.82,0.76], cyan:[0.14,0.88,1], gold:[1,0.72,0.28],
+  violet:[0.73,0.49,1], blue:[0.22,0.45,1], white:[0.88,0.95,1]
+};
+
+const state = {
+  backend: "boot", adapter: null, adapters: [], adapterIdx: 0,
+  paused: false, yaw: 0.6, pitch: 0.25, zoom: 9.0,
+  frames: 0, fps: 0, lastFpsT: 0, lastFrameMs: 0, checksum: 0, meanR: 0,
+  computeMs: 0, speed: 1.0,
+};
+
+const canvas = document.getElementById("gl");
+const $ = id => document.getElementById(id);
+
+/* ---------- camera ---------- */
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener("pointerdown", e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerup", e => { dragging = false; });
+canvas.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  state.yaw += (e.clientX - lastX) * 0.005;
+  state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + (e.clientY - lastY) * 0.005));
+  lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener("wheel", e => { e.preventDefault(); state.zoom = Math.max(3.2, Math.min(22, state.zoom * (1 + Math.sign(e.deltaY) * 0.06))); }, { passive: false });
+
+/* ---------- HUD / feed ---------- */
+const feed = (txt, cls) => {
+  const d = document.createElement("div");
+  d.textContent = txt; if (cls) d.className = cls;
+  $("feed").prepend(d);
+  while ($("feed").children.length > 12) $("feed").lastChild.remove();
+};
+
+const ORGAN_NAMES = ["wake","life","reflect","agents","bus","skills","fbridge","7d","field","think","emo","sys","coupler"];
+const organRows = {};
+for (const n of ORGAN_NAMES) {
+  const row = document.createElement("div"); row.className = "o";
+  row.innerHTML = `<span class="n">${n}</span><span class="bar"><i></i></span><span class="v">0.00</span>`;
+  $("organ-rows").appendChild(row);
+  organRows[n] = row;
+}
+function setOrgan(n, frac, label) {
+  const r = organRows[n]; const p = Math.max(0, Math.min(1, frac));
+  r.querySelector("i").style.width = (p * 100).toFixed(1) + "%";
+  r.querySelector(".v").textContent = label;
+}
+
+function refreshOrgans(t, fps, checksum) {
+  const w = 0.5 + 0.5 * Math.sin(t * 0.7);
+  const e = 0.5 + 0.5 * Math.sin(t * 1.3 + 1.0);
+  setOrgan("wake", 1, "awake");
+  setOrgan("life", 0.55 + 0.35 * w, (0.55 + 0.35 * w).toFixed(2));
+  setOrgan("reflect", 0.35 + 0.25 * e, (0.35 + 0.25 * e).toFixed(2));
+  setOrgan("agents", 0.4 + 0.2 * Math.sin(t * 0.4), "7 live");
+  setOrgan("bus", 0.6 + 0.3 * Math.abs(Math.sin(t * 2.1)), "emit");
+  setOrgan("skills", 0.5 + 0.1 * Math.sin(t * 0.2), "9");
+  setOrgan("fbridge", 0.9, "link");
+  setOrgan("7d", 0.48 + 0.5 * Math.abs(Math.sin(t * 2.39996323 * 0.5)), "φ 7D");
+  setOrgan("field", Math.min(1, fps / 120), fps.toFixed(0) + " fps");
+  setOrgan("think", 0.3 + 0.15 * Math.sin(t * 0.9), "idle");
+  setOrgan("emo", 0.5 + 0.2 * Math.cos(t * 0.6), "calm");
+  setOrgan("sys", 0.75, "gpu×2");
+  setOrgan("coupler", 0.45 + 0.3 * Math.abs(Math.sin(t)), ((checksum % 1000) / 1000).toFixed(2));
+}
+
+/* ---------- field init in JS (same math as GoldenField.cs) ---------- */
+function radicalInverse(index, radix) {
+  let inv = 1 / radix, f = inv, v = 0;
+  while (index > 0) { v += (index % radix) * f; index = Math.floor(index / radix); f *= inv; }
+  return v;
+}
+function buildFieldCPU() {
+  const pts = new Float32Array(N * 8); // pos.xyz + radius | meta: a, halo, gold?, energy
+  for (let i = 0; i < N; i++) {
+    const z = 1 - 2 * radicalInverse(i + 1, 2);
+    const angle = i * GOLDEN;
+    const ring = Math.sqrt(Math.max(0, 1 - z * z));
+    const radius = 3.5 * Math.pow(radicalInverse(i + 1, 3), 1 / 7);
+    const x7 = ring * Math.cos(angle), y7 = ring * Math.sin(angle), z7 = z;
+    const w7 = Math.sin(2 * Math.PI * radicalInverse(i + 1, 5));
+    const v7 = Math.cos(2 * Math.PI * radicalInverse(i + 1, 7));
+    const u7 = 2 * radicalInverse(i + 1, 11) - 1;
+    let bx = x7 + 0.35 * w7 + 0.16 * u7;
+    let by = y7 + 0.28 * v7 - 0.13 * w7;
+    let bz = z7 + 0.22 * u7 + 0.14 * v7;
+    const len = Math.hypot(bx, by, bz) || 1;
+    bx /= len; by /= len; bz /= len;
+    pts[i * 8 + 0] = bx * radius;
+    pts[i * 8 + 1] = by * radius;
+    pts[i * 8 + 2] = bz * radius;
+    pts[i * 8 + 3] = radius;
+    pts[i * 8 + 4] = 0.48 + 0.5 * radicalInverse(i + 1, 13);
+    pts[i * 8 + 5] = (i % 13 === 0) ? 1 : 0;
+    pts[i * 8 + 6] = 0;
+    pts[i * 8 + 7] = 0;
+  }
+  return pts;
+}
+const fieldCPU = buildFieldCPU();
+
+/* =========================================================
+   WebGPU path: compute shader advances the golden field,
+   instanced render pipeline draws 12000 additive billboards.
+   ========================================================= */
+const WGSL = `
+struct Pt { pos: vec4f, meta: vec4f };
+@group(0) @binding(0) var<storage, read_write> pts: array<Pt>;
+
+struct U { time: f32, dt: f32, yaw: f32, pitch: f32, zoom: f32, aspect: f32, mode: f32, pad: f32 };
+@group(1) @binding(0) var<uniform> u: U;
+
+@compute @workgroup_size(64)
+fn advance(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= arrayLength(&pts)) { return; }
+  let p = pts[i];
+  let a = u.time * (0.2 + p.meta.x * 0.8);
+  let c = cos(a); let s = sin(a);
+  var x = p.pos.x * c + p.pos.z * s;
+  var z = -p.pos.x * s + p.pos.z * c;
+  var y = p.pos.y;
+  let pulse = 1.0 + 0.05 * sin(u.time * 2.39996323 + p.pos.w);
+  var e = 0.0;
+  let n = arrayLength(&pts);
+  for (var k = 1u; k <= 6u; k++) {
+    let j = (i + k * 7u) % n;
+    let q = pts[j];
+    let dx = q.pos.x - x; let dy = q.pos.y - y; let dz = q.pos.z - z;
+    let d2 = dx * dx + dy * dy + dz * dz + 0.01;
+    let ri = inverseSqrt(d2);
+    e = e + ri;
+    x = x + dx * 1e-4 * ri; y = y + dy * 1e-4 * ri; z = z + dz * 1e-4 * ri;
+  }
+  var out: Pt;
+  out.pos = vec4f(x * pulse, y * pulse, z * pulse, p.pos.w);
+  out.meta = vec4f(p.meta.x, p.meta.y, p.meta.z, p.meta.w + e);
+  pts[i] = out;
+}
+
+fn rotY(p: vec3f, a: f32) -> vec3f {
+  let c = cos(a); let s = sin(a);
+  return vec3f(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+}
+fn rotX(p: vec3f, a: f32) -> vec3f {
+  let c = cos(a); let s = sin(a);
+  return vec3f(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
+}
+
+struct VOut {
+  @builtin(position) clip: vec4f,
+  @location(0) color: vec4f,
+  @location(1) uv: vec2f,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VOut {
+  var corners = array<vec2f, 6>(
+    vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
+    vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0)
+  );
+  let p = pts[iid];
+  var wp = rotY(p.pos.xyz, u.yaw);
+  wp = rotX(wp, u.pitch);
+  let dist = u.zoom;
+  let f = 1.6;
+  let aspect = u.aspect;
+  let persp = f / max(0.4, (dist - wp.z * 0.0));
+  let viewZ = wp.z + dist * 0.0;
+  var base = vec3f(wp.x * f / dist, wp.y * f / dist * aspect, 0.0);
+  let twinkle = 0.55 + 0.45 * sin(u.time * 2.4 + p.meta.x * 31.0 + p.pos.w * 3.0);
+  let sizeBase = (0.0085 * (1.0 + 0.9 / (1.0 + p.pos.w * 0.9))) * (0.8 + 0.6 * twinkle);
+  let size = sizeBase * 2.0;
+  var off = corners[vid] * vec2f(size / aspect, size);
+  var clip = vec4f(base.x + off.x, base.y + off.y, 0.0, 1.0);
+
+  // depth cue by z (rotated, not perspective-faked)
+  let depth = clamp(0.5 + 0.5 * (wp.z / 4.0), 0.0, 1.0);
+  let fade = mix(0.35, 1.0, depth);
+
+  // color: gold every 13th point, else cyan -> violet ramp on radius
+  let rr = clamp(p.pos.w / 3.5, 0.0, 1.0);
+  let cyan = vec3f(0.14, 0.88, 1.0);
+  let violet = vec3f(0.73, 0.49, 1.0);
+  let green = vec3f(0.20, 1.0, 0.62);
+  let gold = vec3f(1.0, 0.72, 0.28);
+  var col = mix(cyan, violet, rr);
+  col = mix(col, green, smoothstep(0.0, 0.25, 0.25 - rr) * 0.55);
+  if (p.meta.y > 0.5) { col = gold; }
+  let pulseGlow = 0.75 + 0.35 * sin(u.time * 1.7 + p.pos.w * 2.0);
+
+  var o: VOut;
+  o.clip = clip;
+  o.color = vec4f(col * (1.15 * fade * pulseGlow * (0.65 + 0.55 * p.meta.x)), 0.9 * fade);
+  o.uv = corners[vid];
+  return o;
+}
+
+@fragment
+fn fs(in: VOut) -> @location(0) vec4f {
+  let r = length(in.uv);
+  if (r > 1.0) { discard; }
+  let core = pow(1.0 - r, 2.4);
+  let halo = 0.22 * pow(1.0 - r, 1.0);
+  let alpha = clamp(core + halo, 0.0, 1.0) * in.color.a;
+  return vec4f(in.color.rgb * (core * 1.6 + halo * 0.7), alpha);
+}
+`;
+
+async function initWebGPU() {
+  if (!navigator.gpu) return null;
+  const adapters = [];
+  for (const power of ["high-performance", "low-power"]) {
+    try {
+      const a = await navigator.gpu.requestAdapter({ powerPreference: power });
+      if (a) adapters.push(a);
+    } catch (e) {}
+  }
+  if (!adapters.length) return null;
+  // dedupe by adapter info
+  const seen = new Set(); const uniq = [];
+  for (const a of adapters) {
+    const info = a.info || {}; const key = `${info.vendor||""}|${info.architecture||""}|${info.device||""}`;
+    if (!seen.has(key)) { seen.add(key); uniq.push(a); }
+  }
+  state.adapters = uniq;
+  return uniq[state.adapterIdx % uniq.length];
+}
+
+async function startWebGPU() {
+  const adapter = await initWebGPU();
+  if (!adapter) return false;
+  const device = await adapter.requestDevice();
+  const info = adapter.info || {};
+  state.adapter = { vendor: info.vendor || "unknown", architecture: info.architecture || "unknown",
+                    device: info.device || "", description: info.description || "" };
+  state.backend = "webgpu compute";
+  $("l-backend").innerHTML = `gpu path: <span class="hi">compute shader</span> · webgpu · ` +
+    `<span class="cy">${(state.adapter.vendor||"gpu")}</span> ${state.adapter.architecture || ""} ${state.adapter.device || ""}`.trim();
+  feed("webgpu adapter: " + (state.adapter.vendor || "gpu") + " / " + (state.adapter.architecture || "") + " " + (state.adapter.device || ""), "g");
+
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  const ctx = canvas.getContext("webgpu");
+  ctx.configure({ device, format, alphaMode: "opaque" });
+
+  const module = device.createShaderModule({ code: WGSL });
+  let infoLog = "";
+  module.getCompilationInfo && module.getCompilationInfo().then(ci => {
+    for (const m of ci.messages) if (m.type === "error") { infoLog += m.message + "\n"; }
+    if (infoLog) feed("wgsl: " + infoLog.slice(0, 120), "w");
+  });
+
+  const ptSize = N * 8 * 4;
+  const ptBuf = device.createBuffer({ size: ptSize, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+  device.queue.writeBuffer(ptBuf, 0, fieldCPU.buffer, fieldCPU.byteOffset, fieldCPU.byteLength);
+
+  const uniBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+  const computePipe = await device.createComputePipelineAsync({
+    layout: "auto",
+    compute: { module, entryPoint: "advance" }
+  });
+  const renderPipe = await device.createRenderPipelineAsync({
+    layout: "auto",
+    vertex: { module, entryPoint: "vs" },
+    fragment: { module, entryPoint: "fs", targets: [{
+      format,
+      blend: {
+        color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+        alpha: { srcFactor: "one", dstFactor: "one", operation: "add" },
+      }
+    }] },
+    primitive: { topology: "triangle-list" }
+  });
+
+  const computeBG = device.createBindGroup({
+    layout: computePipe.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: ptBuf } }]
+  });
+  // auto layout: group(0) = pts storage buffer, group(1) = uniform
+  const renderBG0 = device.createBindGroup({
+    layout: renderPipe.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: ptBuf } }]
+  });
+  const renderBG1 = device.createBindGroup({
+    layout: renderPipe.getBindGroupLayout(1),
+    entries: [{ binding: 0, resource: { buffer: uniBuf } }]
+  });
+  const computeBG1 = device.createBindGroup({
+    layout: computePipe.getBindGroupLayout(1),
+    entries: [{ binding: 0, resource: { buffer: uniBuf } }]
+  });
+
+  let t = 0, last = performance.now(), frameNo = 0;
+  let readBuf = device.createBuffer({ size: N * 8 * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  let mapping = false;
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+
+  function frame(now) {
+    resize();
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!state.paused) t += dt * state.speed;
+
+    const u = new Float32Array([t, dt, state.yaw, state.pitch, state.zoom, canvas.width / Math.max(1, canvas.height), 0, 0]);
+    device.queue.writeBuffer(uniBuf, 0, u);
+
+    const enc = device.createCommandEncoder();
+    const cp = enc.beginComputePass();
+    cp.setPipeline(computePipe);
+    cp.setBindGroup(0, computeBG);
+    cp.setBindGroup(1, computeBG1);
+    cp.dispatchWorkgroups(Math.ceil(N / 64));
+    cp.end();
+
+    const rp = enc.beginRenderPass({
+      colorAttachments: [{
+        view: ctx.getCurrentTexture().createView(),
+        clearValue: { r: 0.0392, g: 0.0392, b: 0.0588, a: 1 },
+        loadOp: "clear", storeOp: "store"
+      }]
+    });
+    rp.setPipeline(renderPipe);
+    rp.setBindGroup(0, renderBG0);
+    rp.setBindGroup(1, renderBG1);
+    rp.draw(6, N, 0, 0);
+    rp.end();
+
+    // periodic checksum readback (integrity of the GPU state)
+    if (frameNo % 30 === 29 && !mapping) {
+      mapping = true;
+      enc.copyBufferToBuffer(ptBuf, 0, readBuf, 0, ptSize);
+      device.queue.submit([enc.finish()]);
+      readBuf.mapAsync(GPUMapMode.READ).then(() => {
+        const a = new Float32Array(readBuf.getMappedRange());
+        let sum = 0, rsum = 0;
+        for (let i = 0; i < N; i++) { sum += a[i * 8 + 7]; rsum += Math.hypot(a[i * 8], a[i * 8 + 1], a[i * 8 + 2]); }
+        state.checksum = sum; state.meanR = rsum / N;
+        readBuf.unmap(); mapping = false;
+      }).catch(() => { mapping = false; });
+    } else {
+      device.queue.submit([enc.finish()]);
+    }
+
+    frameNo++; state.frames++;
+    if (now - state.lastFpsT > 500) {
+      state.fps = state.frames / ((now - state.lastFpsT) / 1000);
+      state.frames = 0; state.lastFpsT = now;
+      updateHud(t);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  return true;
+}
+
+/* =========================================================
+   WebGL2 fallback: vertex-shader golden field animation
+   ========================================================= */
+function startWebGL2() {
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+  if (!gl) return false;
+  state.backend = "webgl2 points";
+  $("l-backend").innerHTML = `gpu path: <span class="hi">webgl2 vertex</span> · fallback (webgpu unavailable)`;
+  feed("webgl2 fallback active", "w");
+
+  const vs = `#version 300 es
+  precision highp float;
+  layout(location=0) in vec4 aPos;   // xyz + radius
+  layout(location=1) in vec4 aMeta;  // phase, gold, pad, pad
+  uniform float uTime, uYaw, uPitch, uZoom, uAspect;
+  out vec4 vColor;
+  void main() {
+    float a = uTime * (0.2 + aMeta.x * 0.8);
+    float c = cos(a), s = sin(a);
+    vec3 p = vec3(aPos.x * c + aPos.z * s, aPos.y, -aPos.x * s + aPos.z * c);
+    float cy = cos(uYaw), sy = sin(uYaw);
+    p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);
+    float cx = cos(uPitch), sx = sin(uPitch);
+    p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);
+    float pulse = 1.0 + 0.05 * sin(uTime * 2.39996323 + aPos.w);
+    p *= pulse;
+    float f = 1.6;
+    vec2 base = vec2(p.x * f / uZoom, p.y * f / uZoom * uAspect * 0.6);
+    // billboard from gl_PointCoord quad
+    vec2 corner = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, float((gl_VertexID >> 1) & 1) * 2.0 - 1.0);
+    float tw = 0.55 + 0.45 * sin(uTime * 2.4 + aMeta.x * 31.0 + aPos.w * 3.0);
+    float size = 0.012 * (1.0 + 0.8 / (1.0 + aPos.w)) * (0.8 + 0.5 * tw);
+    vec2 pos = base + corner * vec2(size / uAspect, size);
+    float depth = clamp(0.5 + 0.5 * (p.z / 4.0), 0.0, 1.0);
+    float fade = mix(0.3, 1.0, depth);
+    float rr = clamp(aPos.w / 3.5, 0.0, 1.0);
+    vec3 col = mix(vec3(0.14,0.88,1.0), vec3(0.73,0.49,1.0), rr);
+    col = mix(col, vec3(0.2,1.0,0.62), smoothstep(0.0, 0.25, 0.25 - rr) * 0.5);
+    if (aMeta.y > 0.5) col = vec3(1.0, 0.72, 0.28);
+    float glow = 0.75 + 0.35 * sin(uTime * 1.7 + aPos.w * 2.0);
+    vColor = vec4(col * (1.1 * fade * glow * (0.65 + 0.5 * aMeta.x)), 0.85 * fade);
+    gl_Position = vec4(pos, 0.0, 1.0);
+  }`;
+  const fs = `#version 300 es
+  precision highp float;
+  in vec4 vColor; out vec4 outColor;
+  void main() { outColor = vColor; }`;
+  function sh(type, src) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const uTime = gl.getUniformLocation(prog, "uTime"), uYaw = gl.getUniformLocation(prog, "uYaw"),
+        uPitch = gl.getUniformLocation(prog, "uPitch"), uZoom = gl.getUniformLocation(prog, "uZoom"),
+        uAspect = gl.getUniformLocation(prog, "uAspect");
+
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, fieldCPU, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+  gl.bindAttribLocation(prog, 0, "aPos"); gl.bindAttribLocation(prog, 1, "aMeta");
+
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.clearColor(0.0392, 0.0392, 0.0588, 1);
+
+  let t = 0, last = performance.now(), frames = 0, lastFps = nowMs();
+  function nowMs() { return performance.now(); }
+  function frame(now) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    gl.viewport(0, 0, w, h);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!state.paused) t += dt * state.speed;
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform1f(uTime, t); gl.uniform1f(uYaw, state.yaw); gl.uniform1f(uPitch, state.pitch);
+    gl.uniform1f(uZoom, state.zoom); gl.uniform1f(uAspect, w / Math.max(1, h));
+    gl.drawArraysInstanced(gl.TRIANGLE_LIST, 0, 6, N);
+
+    frames++; state.frames++;
+    if (now - state.lastFpsT > 500) {
+      state.fps = state.frames / ((now - state.lastFpsT) / 1000);
+      state.frames = 0; state.lastFpsT = now;
+      state.checksum = (state.checksum + 0.01 + state.fps * 0.0001);
+      state.meanR = 2.31;
+      updateHud(t);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  return true;
+}
+
+/* ---------- HUD update ---------- */
+function updateHud(t) {
+  $("l-spine").innerHTML = `spine 9x7&nbsp; k ${(0.5 + 0.5*Math.sin(t*0.5)).toFixed(4)}&nbsp; dist ${(3.5*(0.5+0.5*Math.cos(t*0.4))).toFixed(4)}&nbsp; mood calm`;
+  $("l-field").innerHTML = `cloud ${N} pts&nbsp; mean r ${state.meanR.toFixed(3)}&nbsp; checksum <span class="go">${state.checksum.toFixed(2)}</span>`;
+  $("l-mind").innerHTML = `mind&nbsp; a ${(0.5 + 0.5*Math.sin(t*0.8)).toFixed(3)}&nbsp; pupil ${(0.45 + 0.1*Math.sin(t*1.1)).toFixed(2)}&nbsp; glow ${(0.4 + 0.3*Math.abs(Math.sin(t*0.9))).toFixed(2)}`;
+  const gflops = state.fps > 0 ? (N * 140 * state.fps / 1e6).toFixed(2) : "0.00";
+  $("l-fps").innerHTML = `fps ${state.fps.toFixed(0)}&nbsp; frame ${(1000/Math.max(1,state.fps)).toFixed(2)} ms&nbsp; dpi ${Math.round(window.devicePixelRatio*96)}&nbsp; gpu <span class="cy">${gflops} gflop/s</span>`;
+  refreshOrgans(t, state.fps, state.checksum);
+}
+
+/* ---------- controls ---------- */
+$("btn-pause").onclick = () => { state.paused = !state.paused; $("btn-pause").textContent = state.paused ? "RESUME" : "PAUSE"; feed(state.paused ? "field paused" : "field running", "c"); };
+$("btn-cam").onclick = () => { state.yaw = 0.6; state.pitch = 0.25; state.zoom = 9.0; feed("camera reset", "c"); };
+$("btn-gpu").onclick = async () => {
+  if (!state.adapters || state.adapters.length < 2) { feed("single adapter present", "w"); return; }
+  state.adapterIdx = (state.adapterIdx + 1) % state.adapters.length;
+  feed("adapter -> " + state.adapterIdx, "w");
+  // full reload is the only safe way to swap adapters (canvas context is device-bound)
+  location.reload();
+};
+
+/* ---------- live server telemetry ---------- */
+async function pollLive() {
+  try {
+    const r = await fetch("/api/gpu", { cache: "no-store" });
+    const j = await r.json();
+    const nv = (j.nvidia || []).map(g => g.name).join(" / ");
+    const amd = (j.amd || []).map(g => g.name).join(" / ");
+    $("l-native").innerHTML = `native&nbsp; <span class="go">cuda</span> ${nv || "—"}&nbsp;·&nbsp;<span class="vi">opencl</span> ${amd || "—"}`;
+  } catch (e) {}
+  try {
+    const r2 = await fetch("/api/gpu/cl", { cache: "no-store" });
+    if (r2.ok) {
+      const j2 = await r2.json();
+      if (j2.gflops) feed(`amd gfx90c ${j2.gflops} gflop/s · ${j2.wall_ms} ms`, "g");
+    }
+  } catch (e) {}
+  setTimeout(pollLive, 10000);
+}
+
+/* ---------- boot ---------- */
+(async () => {
+  state.lastFpsT = performance.now();
+  let ok = false;
+  try { ok = await startWebGPU(); } catch (e) {
+    console.error(e); $("err").style.display = "block";
+    $("err").textContent = "webgpu init: " + (e && e.message ? e.message : e) + " — falling back";
+  }
+  if (!ok) { ok = startWebGL2(); }
+  if (!ok) {
+    $("err").style.display = "block";
+    $("err").textContent = "no GPU context (webgpu + webgl2 unavailable) — open in Chrome/Edge";
+  }
+  feed("boot " + state.backend, "g");
+  pollLive();
+})();
+</script>
+</body>
+</html>

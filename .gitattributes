@@ -1,0 +1,25 @@
+# Normalise text to LF in the repository, check out native.
+* text=auto
+
+# Explicit text types
+*.py       text
+*.js       text
+*.css      text
+*.html     text
+*.svg      text
+*.json     text
+*.md       text
+*.yml      text
+*.yaml     text
+*.sh       text eol=lf
+
+# Binary assets: never diff, never normalise
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.gif      binary
+*.webp     binary
+*.ico      binary
+*.woff     binary
+*.woff2    binary
+*.ttf      binary

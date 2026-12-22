@@ -1,0 +1,9 @@
+# Default owner for everything in this repository.
+*                       @basedgod55hjl
+
+# The file that governs review is owned too.
+/.github/               @basedgod55hjl
+/.github/CODEOWNERS     @basedgod55hjl
+
+# Contract: a panel's data source is documented here before it changes.
+/docs/                  @basedgod55hjl

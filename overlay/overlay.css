@@ -1,0 +1,18 @@
+/* ABRASAX brain overlay — optional external stylesheet.
+   overlay.js injects its own styles, so this file is only needed if you want
+   to override the defaults from the host page. */
+
+#abx-brain-overlay {
+  --abx-accent: #2ea8ff;
+  --abx-safe: #2fff8f;
+  --abx-risky: #ffb02e;
+  --abx-bad: #ff3344;
+  --abx-text: #cfe8ff;
+  --abx-muted: #6a8fbf;
+}
+
+/* Example: dim the brain layer behind a modal */
+#abx-brain-overlay.abx-dimmed { opacity: .35; transition: opacity .2s; }
+
+/* Example: keep the HUD clear of a top bar */
+#abx-brain-overlay.abx-offset #abxHud { top: 64px; left: 20px; }

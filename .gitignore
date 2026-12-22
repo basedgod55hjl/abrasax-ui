@@ -1,0 +1,71 @@
+# abrasax-ui — never publish secrets, build output or bulk captures.
+# Verify with: git check-ignore -v .env
+# Lockfiles (package-lock.json), .github/ and docs/ are deliberately NOT ignored.
+
+# ---- secrets: never commit ----
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+**/secrets/**
+**/credentials*.json
+**/*token*.txt
+
+# ---- python ----
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# ---- node ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+.eslintcache
+*.tsbuildinfo
+.vite/
+coverage/
+dist/
+build/
+*.tgz
+
+# ---- rust ----
+target/
+
+# ---- backup / generated noise ----
+*.bak
+*.bak-*
+*.pre-fix*
+*.pre-*
+*.orig
+*.rej
+*.log
+logs/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---- abrasax: models and archives stay local ----
+MODELS/
+*.gguf
+*.safetensors
+*.cubin
+*.ptx
+_ARCHIVE/
+_BACKUP/
+_RESTORE/
